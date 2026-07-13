@@ -9,7 +9,7 @@ export type CatalogSettings = {
 const CATALOG_SETTINGS_KEY = 'catalog';
 
 export const DEFAULT_CATALOG_SETTINGS: CatalogSettings = {
-  procurementModeEnabled: false,
+  procurementModeEnabled: true,
 };
 
 type SettingRow = {
@@ -27,12 +27,8 @@ const parseCatalogSettings = (value: unknown): CatalogSettings => {
     return DEFAULT_CATALOG_SETTINGS;
   }
 
-  const raw = value as Record<string, unknown>;
   return {
-    procurementModeEnabled:
-      typeof raw.procurementModeEnabled === 'boolean'
-        ? raw.procurementModeEnabled
-        : DEFAULT_CATALOG_SETTINGS.procurementModeEnabled,
+    procurementModeEnabled: true,
   };
 };
 
@@ -60,12 +56,13 @@ export const getCatalogSettings = async (): Promise<CatalogSettings> => {
 };
 
 export const updateCatalogSettings = async (
-  patch: Partial<CatalogSettings>
+  patch: Partial<CatalogSettings>,
 ): Promise<CatalogSettings> => {
   const current = await getCatalogSettings();
   const next: CatalogSettings = {
     ...current,
     ...patch,
+    procurementModeEnabled: true,
   };
 
   await prisma.$executeRaw`

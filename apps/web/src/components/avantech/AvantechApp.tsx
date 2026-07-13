@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft } from 'lucide-react';
@@ -15,7 +15,11 @@ import {
   type SearchEntry,
 } from '@plumbing/catalog/catalogApi';
 import { formatPrice } from '@plumbing/catalog/format';
-import { useCartStore, type CartItemInput } from '@/lib/cart/cartStore';
+import {
+  getOrCreateCartId,
+  useCartStore,
+  type CartItemInput,
+} from '@/lib/cart/cartStore';
 import { toastError, toastSuccess } from '@/lib/toast';
 import Header from './Header';
 import ProductCard from './ProductCard';
@@ -25,15 +29,6 @@ import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import PwaAutoReload from '@/components/PwaAutoReload';
 import { type EntryMeta } from './SearchWithSuggestions';
-
-const CATALOG_VERSION_POLL_MS = 30 * 1000;
-
-const hasActiveCatalogInput = () => {
-  const active = document.activeElement as HTMLElement | null;
-  if (!active) return false;
-  const tagName = active.tagName.toLowerCase();
-  return tagName === 'input' || tagName === 'textarea' || active.isContentEditable;
-};
 
 function AvantechContent() {
   const { lang } = useLanguage();
@@ -48,17 +43,20 @@ function AvantechContent() {
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
   const [catalogError, setCatalogError] = useState(false);
-  const [catalogVersion, setCatalogVersion] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [submittedSearchQuery, setSubmittedSearchQuery] = useState('');
-  const [autoSelectVariantId, setAutoSelectVariantId] = useState<string | null>(null);
-  const [procurementModeEnabled, setProcurementModeEnabled] = useState(false);
+  const [autoSelectVariantId, setAutoSelectVariantId] = useState<string | null>(
+    null,
+  );
+  const [cartId, setCartId] = useState<string | null>(null);
+  const procurementModeEnabled = true;
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isOrdering, setIsOrdering] = useState(false);
   /** ID of the product currently shown in the single-product detail view. */
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const catalogVersionRef = useRef<string | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(
+    null,
+  );
   const cartItems = useCartStore((state) => state.items);
   const addToCart = useCartStore((state) => state.addToCart);
   const increment = useCartStore((state) => state.increment);
@@ -68,54 +66,12 @@ function AvantechContent() {
   const clearCart = useCartStore((state) => state.clear);
 
   const currencyLabel = tCommon('labels.currency');
-  const formatPriceLocalized = (amount: number) => formatPrice(amount, lang, currencyLabel);
+  const formatPriceLocalized = (amount: number) =>
+    formatPrice(amount, lang, currencyLabel);
 
   useEffect(() => {
-    let isActive = true;
-    let isChecking = false;
-
-    const loadSettings = async () => {
-      if (isChecking) return;
-      isChecking = true;
-
-      try {
-        const response = await fetch('/api/catalog/settings', { cache: 'no-store' });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { procurementModeEnabled?: boolean };
-        if (!isActive) return;
-        setProcurementModeEnabled(Boolean(payload.procurementModeEnabled));
-      } finally {
-        isChecking = false;
-      }
-    };
-
-    void loadSettings();
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadSettings();
-      }
-    }, CATALOG_VERSION_POLL_MS);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void loadSettings();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      isActive = false;
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
+    setCartId(getOrCreateCartId());
   }, []);
-
-  useEffect(() => {
-    if (!procurementModeEnabled) {
-      setIsCartOpen(false);
-    }
-  }, [procurementModeEnabled]);
 
   useEffect(() => {
     let isActive = true;
@@ -126,14 +82,15 @@ function AvantechContent() {
       setCatalogError(false);
 
       try {
-        const response = await fetch(`/api/catalog?locale=${lang}`, { signal: controller.signal });
+        const response = await fetch(`/api/catalog?locale=${lang}`, {
+          signal: controller.signal,
+        });
         if (!response.ok) {
           throw new Error(`Failed to load catalog (${response.status})`);
         }
         const payload = (await response.json()) as CatalogResponse;
         if (!isActive) return;
         setCategories(payload.categories ?? []);
-        setCatalogVersion(payload.version ?? null);
       } catch (error) {
         if (!isActive) return;
         if (error instanceof Error && error.name === 'AbortError') return;
@@ -153,57 +110,10 @@ function AvantechContent() {
     };
   }, [lang, reloadToken]);
 
-  useEffect(() => {
-    catalogVersionRef.current = catalogVersion;
-  }, [catalogVersion]);
-
-  useEffect(() => {
-    if (!catalogVersion) return;
-    if (catalogError) return;
-
-    let isActive = true;
-    let isChecking = false;
-
-    const checkCatalogVersion = async () => {
-      if (!isActive) return;
-      if (document.visibilityState !== 'visible') return;
-      if (isChecking) return;
-      isChecking = true;
-
-      try {
-        const response = await fetch(`/api/catalog/version?locale=${lang}`, { cache: 'no-store' });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { version?: string };
-        const nextVersion = payload.version ?? null;
-        if (!nextVersion || nextVersion === catalogVersionRef.current) return;
-
-        if (hasActiveCatalogInput()) return;
-        setReloadToken((prev) => prev + 1);
-      } finally {
-        isChecking = false;
-      }
-    };
-
-    const intervalId = window.setInterval(() => {
-      void checkCatalogVersion();
-    }, CATALOG_VERSION_POLL_MS);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void checkCatalogVersion();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      isActive = false;
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [catalogError, catalogVersion, lang]);
-
-  const { productsById, variantsById } = useMemo(() => indexCatalog(categories), [categories]);
+  const { productsById, variantsById } = useMemo(
+    () => indexCatalog(categories),
+    [categories],
+  );
 
   const cartLines = useMemo(
     () =>
@@ -216,22 +126,58 @@ function AvantechContent() {
           unitPrice: item.price,
           quantity: item.quantity,
         })),
-    [cartItems]
+    [cartItems],
   );
 
   const totalCount = useMemo(
     () => cartLines.reduce((sum, line) => sum + line.quantity, 0),
-    [cartLines]
+    [cartLines],
   );
 
   const totalPrice = useMemo(
-    () => cartLines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0),
-    [cartLines]
+    () =>
+      cartLines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0),
+    [cartLines],
   );
+
+  const cartSyncItems = useMemo(
+    () =>
+      cartLines.map((line) => ({
+        variantId: line.variantId,
+        quantity: line.quantity,
+      })),
+    [cartLines],
+  );
+
+  useEffect(() => {
+    if (!cartId) return;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      void fetch('/api/procurement-cart', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          cartId,
+          locale: lang,
+          items: cartSyncItems,
+        }),
+      }).catch((error) => {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        console.error('Failed to sync procurement cart.', error);
+      });
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [cartId, cartSyncItems, lang]);
 
   const getCartQuantity = useCallback(
     (variantId: string) => cartItems[variantId]?.quantity ?? 0,
-    [cartItems]
+    [cartItems],
   );
 
   const buildCartItemInput = useCallback(
@@ -250,7 +196,7 @@ function AvantechContent() {
         imageUrl: product.imageUrl ?? null,
       };
     },
-    [productsById, variantsById]
+    [productsById, variantsById],
   );
 
   const handleAddToCart = (item: CartItemInput) => {
@@ -299,6 +245,7 @@ function AvantechContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           locale: lang,
+          cartId,
           priceMode: 'wholesale',
           items: cartLines.map((line) => ({
             variantId: line.variantId,
@@ -308,7 +255,9 @@ function AvantechContent() {
       });
 
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+        const payload = (await response.json().catch(() => null)) as {
+          message?: string;
+        } | null;
         throw new Error(payload?.message || tCart('orderFailed'));
       }
 
@@ -316,7 +265,8 @@ function AvantechContent() {
       clearCart();
       didSucceed = true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : tErrors('generic');
+      const message =
+        error instanceof Error ? error.message : tErrors('generic');
       toastError(message);
     } finally {
       if (didSucceed) {
@@ -341,7 +291,7 @@ function AvantechContent() {
   const getEntryMeta = useCallback(
     (entry: SearchEntry): EntryMeta =>
       productMetaById.get(entry.productId) ?? { imageUrl: null },
-    [productMetaById]
+    [productMetaById],
   );
 
   useEffect(() => {
@@ -353,7 +303,7 @@ function AvantechContent() {
     if (productParam) {
       const product =
         Object.values(productsById).find(
-          (p) => p.slug === productParam || p.id === productParam
+          (p) => p.slug === productParam || p.id === productParam,
         ) ?? null;
       if (product) {
         setSelectedProductId(product.id);
@@ -371,12 +321,18 @@ function AvantechContent() {
   }, [catalogError, isLoadingCatalog, productsById, variantsById]);
 
   const searchFilteredCatalog = useMemo(
-    () => filterCatalogBySearch(categories, searchEntries, submittedSearchQueryTrimmed),
-    [categories, searchEntries, submittedSearchQueryTrimmed]
+    () =>
+      filterCatalogBySearch(
+        categories,
+        searchEntries,
+        submittedSearchQueryTrimmed,
+      ),
+    [categories, searchEntries, submittedSearchQueryTrimmed],
   );
 
   const visibleCategories = searchFilteredCatalog.categories;
-  const matchedVariantByProductId = searchFilteredCatalog.matchedVariantByProductId;
+  const matchedVariantByProductId =
+    searchFilteredCatalog.matchedVariantByProductId;
 
   /** Flat list of all matching products — shown when searching but no product is selected. */
   const flatSearchResults = useMemo<CatalogProduct[]>(() => {
@@ -386,8 +342,9 @@ function AvantechContent() {
 
   /** The product currently shown in the single-product detail view. */
   const selectedProduct = useMemo<CatalogProduct | null>(
-    () => (selectedProductId ? (productsById[selectedProductId] ?? null) : null),
-    [selectedProductId, productsById]
+    () =>
+      selectedProductId ? (productsById[selectedProductId] ?? null) : null,
+    [selectedProductId, productsById],
   );
 
   // ------------------------------------------------------------------
@@ -403,7 +360,9 @@ function AvantechContent() {
       // Remove the product param from the URL without a full navigation.
       const params = new URLSearchParams(searchParamsString);
       params.delete('product');
-      router.replace(params.toString() ? `${pathname}?${params}` : pathname, { scroll: false });
+      router.replace(params.toString() ? `${pathname}?${params}` : pathname, {
+        scroll: false,
+      });
     }
     if (!query.trim()) {
       setAutoSelectVariantId(null);
@@ -420,7 +379,9 @@ function AvantechContent() {
     params.delete('product');
     params.delete('category');
     params.delete('subcategory');
-    router.replace(params.toString() ? `${pathname}?${params}` : pathname, { scroll: false });
+    router.replace(params.toString() ? `${pathname}?${params}` : pathname, {
+      scroll: false,
+    });
   };
 
   const handleSearchSelect = (entry: SearchEntry) => {
@@ -449,9 +410,10 @@ function AvantechContent() {
     // Remove the product param and restore a clean URL.
     const params = new URLSearchParams(searchParamsString);
     params.delete('product');
-    router.replace(params.toString() ? `${pathname}?${params}` : pathname, { scroll: false });
+    router.replace(params.toString() ? `${pathname}?${params}` : pathname, {
+      scroll: false,
+    });
   };
-
 
   // ------------------------------------------------------------------
   // Determine view mode
@@ -550,7 +512,9 @@ function AvantechContent() {
               product={product}
               variants={product.variants}
               highlight={false}
-              autoSelectVariantId={matchedVariantByProductId.get(product.id) ?? null}
+              autoSelectVariantId={
+                matchedVariantByProductId.get(product.id) ?? null
+              }
               formatPrice={formatPriceLocalized}
               procurementModeEnabled={procurementModeEnabled}
               getCartQuantity={getCartQuantity}
@@ -597,7 +561,10 @@ function AvantechContent() {
           onOpenCart={() => setIsCartOpen(true)}
         />
       ) : null}
-      <Sheet open={procurementModeEnabled && isCartOpen} onOpenChange={setIsCartOpen}>
+      <Sheet
+        open={procurementModeEnabled && isCartOpen}
+        onOpenChange={setIsCartOpen}
+      >
         <CartDrawer
           lines={cartLines}
           totalPrice={formatPriceLocalized(totalPrice)}

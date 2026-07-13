@@ -1,6 +1,8 @@
 # Product Surfaces
 
-This repository now has two separate applications that intentionally share the same product database and catalog package.
+This repository is an independent procurement-catalog copy of the original
+application. It keeps the original apps and packages, but the production
+deployment for this copy uses its own Neon database.
 
 ## Core Admin And Catalogue
 
@@ -8,9 +10,13 @@ This repository now has two separate applications that intentionally share the s
 - Backward-compatible catalogue alias: `/catalogue` redirects to `/`.
 - Admin entry points: `/admin/products`, `/admin/taxonomy`, `/admin/customers`, `/admin/orders`.
 - Product data source: Prisma-backed catalog data through `@plumbing/catalog` and `GET /api/catalog`.
-- Catalogue scope: simple browsing, search, category/subcategory filtering, product cards, variants, and prices.
-- Catalogue does not own cart, favourites, checkout, or storefront marketing flows.
-- There must be no `/shop`, `/storefront-preview`, cart, favourites, checkout, or storefront marketing homepage routes in this app.
+- Catalogue scope: browsing, search, category/subcategory filtering, product
+  cards, variants, prices, and the always-on procurement cart.
+- The procurement cart belongs to this copy of `apps/web`; it is synchronized to
+  the separate procurement database for manual Telegram sends and daily
+  auto-send checks.
+- There must be no `/shop`, `/storefront-preview`, favourites, checkout, or
+  storefront marketing homepage routes in this app.
 
 Run locally:
 
@@ -39,4 +45,5 @@ pnpm --filter @plumbing/storefront run dev
 - Shared package: `packages/catalog`.
 - Keep product, category, subcategory, variant, pricing, image, and order integrations backed by the shared database/API contracts.
 - Do not duplicate catalog products into route-local fixtures for either surface.
-- Checkout, cart, favourites, and retail marketing behavior belong to `apps/storefront` unless it is explicitly an admin order-management feature.
+- Retail checkout, favourites, and marketing behavior belong to `apps/storefront`.
+  Procurement cart behavior belongs to this copy of `apps/web`.

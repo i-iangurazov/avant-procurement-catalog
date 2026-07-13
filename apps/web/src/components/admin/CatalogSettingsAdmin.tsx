@@ -1,12 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { ArrowLeft, ExternalLink, FileText, Loader2, ShoppingCart } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileText, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AdminPageShell } from './admin-ui';
-import { toastError, toastSuccess } from '@/lib/toast';
-import { cn } from '@/lib/utils';
 import type { CatalogSettings } from '@/lib/catalogSettings';
 
 type Props = {
@@ -14,42 +11,7 @@ type Props = {
 };
 
 export default function CatalogSettingsAdmin({ initialSettings }: Props) {
-  const [settings, setSettings] = useState(initialSettings);
-  const [isSaving, setIsSaving] = useState(false);
-
-  const updateProcurementMode = async (enabled: boolean) => {
-    if (isSaving) return;
-
-    const previous = settings;
-    setSettings({ ...settings, procurementModeEnabled: enabled });
-    setIsSaving(true);
-
-    try {
-      const response = await fetch('/api/catalog/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ procurementModeEnabled: enabled }),
-      });
-
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(payload?.message || 'Не удалось сохранить настройки.');
-      }
-
-      const payload = (await response.json()) as { settings?: CatalogSettings };
-      if (payload.settings) {
-        setSettings(payload.settings);
-      }
-      toastSuccess('Настройки каталога сохранены.');
-    } catch (error) {
-      setSettings(previous);
-      toastError(error instanceof Error ? error.message : 'Не удалось сохранить настройки.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const procurementModeEnabled = settings.procurementModeEnabled;
+  const procurementModeEnabled = initialSettings.procurementModeEnabled;
 
   return (
     <AdminPageShell
@@ -72,39 +34,31 @@ export default function CatalogSettingsAdmin({ initialSettings }: Props) {
                 <ShoppingCart className="size-5" />
               </div>
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-foreground">Режим закупок</h2>
+                <h2 className="text-base font-semibold text-foreground">
+                  Режим закупок
+                </h2>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  Когда режим включен, в публичном каталоге появляются добавление товаров,
-                  нижняя корзина и отправка заявки менеджеру. Когда выключен, каталог
-                  работает в текущем обычном режиме.
+                  В этой отдельной копии режим закупок включен постоянно: в
+                  публичном каталоге всегда доступны добавление товаров, нижняя
+                  корзина и отправка заявки менеджеру.
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={procurementModeEnabled}
-              disabled={isSaving}
-              onClick={() => updateProcurementMode(!procurementModeEnabled)}
-              className={cn(
-                'relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60',
-                procurementModeEnabled
-                  ? 'border-primary bg-primary'
-                  : 'border-border bg-muted'
-              )}
-            >
-              <span
-                className={cn(
-                  'inline-block size-6 rounded-full bg-white shadow-sm transition',
-                  procurementModeEnabled ? 'translate-x-7' : 'translate-x-1'
-                )}
-              />
-            </button>
+            <div className="rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary">
+              Всегда включено
+            </div>
           </div>
           <div className="mt-5 flex items-center gap-2 text-sm">
-            {isSaving ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
-            <span className={procurementModeEnabled ? 'font-semibold text-primary' : 'text-muted-foreground'}>
-              {procurementModeEnabled ? 'Включено для всех пользователей' : 'Выключено'}
+            <span
+              className={
+                procurementModeEnabled
+                  ? 'font-semibold text-primary'
+                  : 'text-muted-foreground'
+              }
+            >
+              {procurementModeEnabled
+                ? 'Включено для всех пользователей'
+                : 'Требуется миграция настроек'}
             </span>
           </div>
         </section>
@@ -116,15 +70,21 @@ export default function CatalogSettingsAdmin({ initialSettings }: Props) {
                 <FileText className="size-5" />
               </div>
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-foreground">Экспорт PDF</h2>
+                <h2 className="text-base font-semibold text-foreground">
+                  Экспорт PDF
+                </h2>
                 <p className="text-sm leading-6 text-muted-foreground">
-                  Сформировать клиентский каталог со всеми активными товарами, фото,
-                  описаниями и ценами.
+                  Сформировать клиентский каталог со всеми активными товарами,
+                  фото, описаниями и ценами.
                 </p>
               </div>
             </div>
             <Button asChild className="w-full rounded-md">
-              <a href="/catalog-settings/print?print=1" target="_blank" rel="noreferrer">
+              <a
+                href="/catalog-settings/print?print=1"
+                target="_blank"
+                rel="noreferrer"
+              >
                 <FileText className="size-4" />
                 <span>Экспортировать в PDF</span>
                 <ExternalLink className="size-4" />

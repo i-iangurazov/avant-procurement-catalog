@@ -16,7 +16,8 @@ const getMessage = (messages: Messages, path: string) => {
   const parts = path.split('.');
   let current: unknown = messages;
   for (const key of parts) {
-    if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined;
+    if (!current || typeof current !== 'object' || Array.isArray(current))
+      return undefined;
     current = (current as Record<string, unknown>)[key];
   }
   return typeof current === 'string' ? current : undefined;
@@ -25,7 +26,8 @@ const getMessage = (messages: Messages, path: string) => {
 export const buildTranslator = (locale: Language) => {
   const messages = messagesByLocale[locale] ?? messagesByLocale.en;
   const fallback = messagesByLocale.en;
-  return (key: string) => getMessage(messages, key) ?? getMessage(fallback, key) ?? key;
+  return (key: string) =>
+    getMessage(messages, key) ?? getMessage(fallback, key) ?? key;
 };
 
 const MAX_MESSAGE_LENGTH = 3500;
@@ -58,20 +60,40 @@ const normalizeItems = (items: unknown): OrderLineItem[] => {
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
     const record = item as Record<string, unknown>;
-    const productName = typeof record.productName === 'string' ? record.productName : '';
+    const productName =
+      typeof record.productName === 'string' ? record.productName : '';
     if (!productName) continue;
-    const variantLabel = typeof record.variantLabel === 'string' ? record.variantLabel : null;
-    const quantity = typeof record.quantity === 'number' && Number.isFinite(record.quantity) ? record.quantity : 0;
-    const unitPrice = typeof record.unitPrice === 'number' && Number.isFinite(record.unitPrice) ? record.unitPrice : 0;
+    const variantLabel =
+      typeof record.variantLabel === 'string' ? record.variantLabel : null;
+    const quantity =
+      typeof record.quantity === 'number' && Number.isFinite(record.quantity)
+        ? record.quantity
+        : 0;
+    const unitPrice =
+      typeof record.unitPrice === 'number' && Number.isFinite(record.unitPrice)
+        ? record.unitPrice
+        : 0;
     const subtotal =
-      typeof record.subtotal === 'number' && Number.isFinite(record.subtotal) ? record.subtotal : unitPrice * quantity;
+      typeof record.subtotal === 'number' && Number.isFinite(record.subtotal)
+        ? record.subtotal
+        : unitPrice * quantity;
     if (quantity <= 0) continue;
-    normalized.push({ productName, variantLabel, quantity, unitPrice, subtotal });
+    normalized.push({
+      productName,
+      variantLabel,
+      quantity,
+      unitPrice,
+      subtotal,
+    });
   }
   return normalized;
 };
 
-const buildItemBlock = (item: OrderLineItem, locale: Language, currencyLabel: string) => {
+const buildItemBlock = (
+  item: OrderLineItem,
+  locale: Language,
+  currencyLabel: string,
+) => {
   const unitPriceText = formatPrice(item.unitPrice, locale, currencyLabel);
   const subtotalText = formatPrice(item.subtotal, locale, currencyLabel);
   const label = item.variantLabel ? ` - ${item.variantLabel}` : '';
@@ -94,7 +116,7 @@ const buildMessage = (lines: string[]) => lines.join('\n');
 const truncateItems = (
   headerLines: string[],
   totalLine: string,
-  itemBlocks: string[]
+  itemBlocks: string[],
 ) => {
   const buildWithItems = (items: string[], omitted: number) => {
     const lines = [...headerLines];
@@ -130,11 +152,14 @@ export const buildOrderText = ({
   const currencyLabel = t('common.labels.currency');
 
   const items = normalizeItems(order.items);
-  const itemBlocks = items.map((item) => buildItemBlock(item, locale, currencyLabel));
+  const itemBlocks = items.map((item) =>
+    buildItemBlock(item, locale, currencyLabel),
+  );
 
   const title = t('avantech.telegram.title');
   const dateLine = `${t('avantech.telegram.date')}: ${formatDateTime(order.createdAt, locale)}`;
   const totalLine = `${t('avantech.telegram.total')}: ${formatPrice(order.total, locale, currencyLabel)}`;
+  const procurementLine = t('avantech.telegram.procurementLabel');
 
   const customerLines = user
     ? [
@@ -143,9 +168,18 @@ export const buildOrderText = ({
         `${t('avantech.telegram.customerPhone')}: ${user.phone ?? '—'}`,
         `${t('avantech.telegram.customerAddress')}: ${user.address ?? '—'}`,
       ]
-    : [`${t('avantech.telegram.customer')}: ${t('avantech.telegram.customerGuest')}`];
+    : [
+        `${t('avantech.telegram.customer')}: ${t('avantech.telegram.customerGuest')}`,
+      ];
 
-  const headerLines = [title, dateLine, '', ...customerLines, ''];
+  const headerLines = [
+    title,
+    procurementLine,
+    dateLine,
+    '',
+    ...customerLines,
+    '',
+  ];
 
   return truncateItems(headerLines, totalLine, itemBlocks);
 };

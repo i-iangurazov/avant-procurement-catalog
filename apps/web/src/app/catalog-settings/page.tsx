@@ -1,12 +1,10 @@
 import type { Metadata } from 'next';
-import { getCatalogSettings } from '@/lib/catalogSettings';
-import CatalogSettingsAdmin from '@/components/admin/CatalogSettingsAdmin';
+import { redirect } from 'next/navigation';
 
 export const metadata: Metadata = {
   title: 'Настройки каталога',
 };
 
 export default async function PublicCatalogSettingsPage() {
-  const settings = await getCatalogSettings();
-  return <CatalogSettingsAdmin initialSettings={settings} />;
+  redirect('/admin/catalog-settings');
 }

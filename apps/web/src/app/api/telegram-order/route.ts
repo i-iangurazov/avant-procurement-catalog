@@ -1,20 +1,29 @@
-import { NextResponse, after } from 'next/server';
+import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { prisma, Locale } from '@plumbing/db';
+import { prisma } from '@plumbing/db';
 import { defaultLocale, isLanguage } from '@/lib/i18n';
 import { getSessionUser } from '@/lib/auth/session';
-import { dispatchOrderNotifications, processNotificationJobs } from '@/lib/notifications/jobs';
-import { type PriceMode, resolveVariantPrice } from '@plumbing/catalog/pricing';
+import {
+  dispatchOrderNotifications,
+  processNotificationJobs,
+} from '@/lib/notifications/jobs';
+import { type PriceMode } from '@plumbing/catalog/pricing';
+import { createStoreOrderFromVariants } from '@/lib/orders/submitOrder';
+import {
+  markProcurementCartError,
+  markProcurementCartSent,
+} from '@/lib/procurement/cartState';
 
 const payloadSchema = z.object({
   locale: z.string().optional(),
+  cartId: z.string().min(8).max(120).optional().nullable(),
   priceMode: z.enum(['wholesale', 'retail']).optional(),
   items: z
     .array(
       z.object({
         variantId: z.string(),
         quantity: z.number().int().positive(),
-      })
+      }),
     )
     .min(1),
 });
@@ -38,18 +47,12 @@ const getMessage = (messages: Messages, path: string) => {
   const parts = path.split('.');
   let current: unknown = messages;
   for (const key of parts) {
-    if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined;
+    if (!current || typeof current !== 'object' || Array.isArray(current))
+      return undefined;
     current = (current as Record<string, unknown>)[key];
   }
   return typeof current === 'string' ? current : undefined;
 };
-
-type Translation = { locale: Locale } & Record<string, unknown>;
-
-const pickTranslation = <T extends Translation>(translations: T[], locale: Locale): T | undefined =>
-  translations.find((t) => t.locale === locale) ??
-  translations.find((t) => t.locale === Locale.ru) ??
-  translations.find((t) => t.locale === Locale.en);
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
@@ -57,87 +60,80 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     const localeCandidate =
-      body && typeof body === 'object' && 'locale' in body ? (body as { locale?: string }).locale : undefined;
-    const locale = isLanguage(localeCandidate) ? localeCandidate : defaultLocale;
+      body && typeof body === 'object' && 'locale' in body
+        ? (body as { locale?: string }).locale
+        : undefined;
+    const locale = isLanguage(localeCandidate)
+      ? localeCandidate
+      : defaultLocale;
     const { messages, fallback } = await loadMessages(locale);
-    const t = (key: string) => getMessage(messages, key) ?? getMessage(fallback, key) ?? key;
-    return NextResponse.json({ message: t('avantech.telegram.invalidPayload') }, { status: 400 });
+    const t = (key: string) =>
+      getMessage(messages, key) ?? getMessage(fallback, key) ?? key;
+    return NextResponse.json(
+      { message: t('avantech.telegram.invalidPayload') },
+      { status: 400 },
+    );
   }
 
-  const language = isLanguage(parsed.data.locale) ? parsed.data.locale : defaultLocale;
-  const locale = language as Locale;
+  const language = isLanguage(parsed.data.locale)
+    ? parsed.data.locale
+    : defaultLocale;
   const priceMode: PriceMode = parsed.data.priceMode ?? 'wholesale';
   const { messages, fallback } = await loadMessages(language);
-  const t = (key: string) => getMessage(messages, key) ?? getMessage(fallback, key) ?? key;
+  const t = (key: string) =>
+    getMessage(messages, key) ?? getMessage(fallback, key) ?? key;
   const user = await getSessionUser(request);
+  const cartId = parsed.data.cartId ?? null;
 
-  const uniqueVariantIds = Array.from(new Set(parsed.data.items.map((item) => item.variantId)));
-  const variants = await prisma.variant.findMany({
-    where: {
-      id: { in: uniqueVariantIds },
-      isActive: true,
-      product: { isActive: true },
-    },
-    include: {
-      translations: { where: { locale: { in: [locale, Locale.ru, Locale.en] } } },
-      product: {
-        include: {
-          translations: { where: { locale: { in: [locale, Locale.ru, Locale.en] } } },
-        },
-      },
-    },
+  const submission = await createStoreOrderFromVariants({
+    items: parsed.data.items,
+    locale: language,
+    priceMode,
+    userId: user?.id ?? null,
   });
 
-  const variantsById = Object.fromEntries(variants.map((variant) => [variant.id, variant]));
-
-  let total = 0;
-  const orderItems: Array<{
-    productName: string;
-    variantLabel: string;
-    quantity: number;
-    unitPrice: number;
-    subtotal: number;
-  }> = [];
-
-  parsed.data.items.forEach((item) => {
-    const variant = variantsById[item.variantId];
-    if (!variant) return;
-    const productTranslation = pickTranslation(variant.product.translations, locale);
-    const variantTranslation = pickTranslation(variant.translations, locale);
-    const productName = productTranslation?.name ?? variant.productId;
-    const variantLabel = variantTranslation?.label ?? variant.sku ?? variant.id;
-    const unitPrice = resolveVariantPrice(variant, priceMode);
-    const subtotal = unitPrice * item.quantity;
-    total += subtotal;
-
-    orderItems.push({
-      productName,
-      variantLabel,
-      quantity: item.quantity,
-      unitPrice,
-      subtotal,
-    });
-  });
-
-  if (orderItems.length === 0) {
-    return NextResponse.json({ message: t('avantech.telegram.empty') }, { status: 400 });
+  if (!submission.order) {
+    return NextResponse.json(
+      { message: t('avantech.telegram.empty') },
+      { status: 400 },
+    );
   }
 
-  const order = await prisma.storeOrder.create({
-    data: {
-      userId: user?.id ?? null,
-      locale: language,
-      total,
-      items: orderItems,
-    },
-  });
-
-  await dispatchOrderNotifications(order.id);
+  await dispatchOrderNotifications(submission.order.id);
   try {
-    after(() => processNotificationJobs({ orderId: order.id }));
-  } catch {
-    await processNotificationJobs({ orderId: order.id });
+    await processNotificationJobs({
+      orderId: submission.order.id,
+      channel: 'TELEGRAM',
+    });
+  } catch (error) {
+    if (cartId) {
+      await markProcurementCartError(cartId, error);
+    }
+    const message =
+      error instanceof Error ? error.message : t('avantech.cart.orderFailed');
+    return NextResponse.json({ message }, { status: 502 });
   }
 
-  return NextResponse.json({ ok: true, orderId: order.id });
+  const telegramJob = await prisma.orderNotificationJob.findFirst({
+    where: { orderId: submission.order.id, channel: 'TELEGRAM' },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  if (!telegramJob || telegramJob.status !== 'SENT') {
+    const message = telegramJob?.lastError || t('avantech.cart.orderFailed');
+    if (cartId) {
+      await markProcurementCartError(cartId, new Error(message));
+    }
+    return NextResponse.json({ message }, { status: 502 });
+  }
+
+  if (cartId) {
+    await markProcurementCartSent({
+      cartId,
+      mode: 'manual',
+      items: submission.validItems,
+    });
+  }
+
+  return NextResponse.json({ ok: true, orderId: submission.order.id });
 }

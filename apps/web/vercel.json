@@ -4,5 +4,11 @@
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm --filter @plumbing/db run prisma:generate && pnpm --filter @plumbing/web run build",
   "devCommand": "cd ../.. && pnpm --filter @plumbing/web run dev",
-  "outputDirectory": ".next"
+  "outputDirectory": ".next",
+  "crons": [
+    {
+      "path": "/api/cron/procurement-cart",
+      "schedule": "0 7 * * *"
+    }
+  ]
 }

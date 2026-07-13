@@ -20,7 +20,10 @@ type JobRequest = {
   text?: string;
   templateName?: string;
   templateLang?: string;
-  components?: Array<{ type: 'body'; parameters: Array<{ type: 'text'; text: string }> }>;
+  components?: Array<{
+    type: 'body';
+    parameters: Array<{ type: 'text'; text: string }>;
+  }>;
 };
 
 const toJsonValue = (value: unknown): Prisma.InputJsonValue | undefined => {
@@ -46,7 +49,10 @@ const buildOrderTotals = (order: OrderSnapshot) => {
   return formatPrice(order.total, locale, currencyLabel);
 };
 
-const buildTemplateComponents = (order: OrderSnapshot, user?: OrderUserSnapshot | null) => {
+const buildTemplateComponents = (
+  order: OrderSnapshot,
+  user?: OrderUserSnapshot | null,
+) => {
   const locale = resolveOrderLocale(order.locale);
   const t = buildTranslator(locale);
   const summary = buildOrderItemsSummary(order.items);
@@ -92,7 +98,11 @@ const loadOrderWithUser = async (orderId: string) => {
   return {
     order: mapOrderSnapshot(order),
     user: order.user
-      ? { name: order.user.name, phone: order.user.phone, address: order.user.address }
+      ? {
+          name: order.user.name,
+          phone: order.user.phone,
+          address: order.user.address,
+        }
       : null,
   };
 };
@@ -160,7 +170,11 @@ export const dispatchOrderNotifications = async (orderId: string) => {
   return { enqueued: jobs.length };
 };
 
-export const processNotificationJobs = async (input?: { limit?: number; orderId?: string }) => {
+export const processNotificationJobs = async (input?: {
+  limit?: number;
+  orderId?: string;
+  channel?: NotificationChannel;
+}) => {
   const limit = input?.limit ?? 10;
   const now = new Date();
   const jobs = await prisma.orderNotificationJob.findMany({
@@ -169,6 +183,7 @@ export const processNotificationJobs = async (input?: { limit?: number; orderId?
       attempts: { lt: 5 },
       nextRunAt: { lte: now },
       ...(input?.orderId ? { orderId: input.orderId } : {}),
+      ...(input?.channel ? { channel: input.channel } : {}),
     },
     orderBy: { nextRunAt: 'asc' },
     take: limit,
@@ -184,9 +199,11 @@ export const processNotificationJobs = async (input?: { limit?: number; orderId?
     });
 
     try {
-      const request = (job.requestJson && typeof job.requestJson === 'object'
-        ? (job.requestJson as JobRequest)
-        : {}) as JobRequest;
+      const request = (
+        job.requestJson && typeof job.requestJson === 'object'
+          ? (job.requestJson as JobRequest)
+          : {}
+      ) as JobRequest;
 
       if (job.channel === 'TELEGRAM') {
         let text = typeof request.text === 'string' ? request.text : '';
@@ -212,16 +229,20 @@ export const processNotificationJobs = async (input?: { limit?: number; orderId?
         const mode = request.mode === 'text' ? 'text' : 'template';
         let text = typeof request.text === 'string' ? request.text : '';
         let to = typeof request.to === 'string' ? request.to : '';
-        let templateName = typeof request.templateName === 'string' ? request.templateName : '';
-        let templateLang = typeof request.templateLang === 'string' ? request.templateLang : '';
+        let templateName =
+          typeof request.templateName === 'string' ? request.templateName : '';
+        let templateLang =
+          typeof request.templateLang === 'string' ? request.templateLang : '';
         let components = request.components;
 
         if (!text || !to || !templateName || !templateLang || !components) {
           const { order, user } = await loadOrderWithUser(job.orderId);
           text = text || buildOrderText({ order, user });
           to = to || '';
-          templateName = templateName || process.env.WHATSAPP_TEMPLATE_NAME_ORDER || '';
-          templateLang = templateLang || process.env.WHATSAPP_TEMPLATE_LANG || 'en';
+          templateName =
+            templateName || process.env.WHATSAPP_TEMPLATE_NAME_ORDER || '';
+          templateLang =
+            templateLang || process.env.WHATSAPP_TEMPLATE_LANG || 'en';
           components = components || buildTemplateComponents(order, user);
         }
 
@@ -249,13 +270,15 @@ export const processNotificationJobs = async (input?: { limit?: number; orderId?
         result.sent += 1;
       }
     } catch (error) {
-      const responseJson = (error as Error & { responseJson?: unknown }).responseJson;
+      const responseJson = (error as Error & { responseJson?: unknown })
+        .responseJson;
       const backoffMinutes = Math.min(2 ** attempts, 60);
       await prisma.orderNotificationJob.update({
         where: { id: job.id },
         data: {
           status: 'FAILED',
-          lastError: error instanceof Error ? error.message : 'Notification failed.',
+          lastError:
+            error instanceof Error ? error.message : 'Notification failed.',
           responseJson: toJsonValue(responseJson),
           nextRunAt: new Date(Date.now() + backoffMinutes * 60 * 1000),
         },

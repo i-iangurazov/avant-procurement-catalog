@@ -28,12 +28,33 @@ type CartStoreState = CartState & {
 };
 
 const STORAGE_KEY = 'avantech_cart_store_v1';
+const CART_ID_STORAGE_KEY = 'avantech_cart_id_v1';
 const listeners = new Set<() => void>();
 const EMPTY_STATE: CartState = { items: {} };
 let state: CartState = EMPTY_STATE;
 let hasHydrated = false;
 
 const isBrowser = () => typeof window !== 'undefined';
+
+const createCartId = () => {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+};
+
+export const getOrCreateCartId = () => {
+  if (!isBrowser()) return null;
+  try {
+    const existing = window.localStorage.getItem(CART_ID_STORAGE_KEY);
+    if (existing) return existing;
+    const next = createCartId();
+    window.localStorage.setItem(CART_ID_STORAGE_KEY, next);
+    return next;
+  } catch {
+    return createCartId();
+  }
+};
 
 const notify = () => {
   listeners.forEach((listener) => listener());
@@ -198,8 +219,12 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export const useCartStore = <T,>(selector: (state: CartStoreState) => T) => {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+export const useCartStore = <T>(selector: (state: CartStoreState) => T) => {
+  const snapshot = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
   return selector({ ...snapshot, ...actions });
 };
 

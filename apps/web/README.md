@@ -1,4 +1,13 @@
-# Plumbing Store Web
+# Plumbing Procurement Catalog Web
+
+This repository is the independent procurement-catalog copy of the original
+catalog/admin application. It keeps the public catalog, admin panel, API routes,
+Prisma schema, migrations, seed/import logic, Telegram integration, and Vercel
+deployment settings.
+
+Procurement mode is always enabled in this copy. The public catalog does not
+show the settings gear, the cart is always available after a variant is selected,
+and the old manual procurement-mode toggle is not used.
 
 ## Local setup
 
@@ -52,9 +61,71 @@ Product image fields accept http/https links, protocol-relative links,
 root-relative paths, and `data:image/...` URLs. Data URLs and uploaded image
 files are persisted to S3-compatible storage before the product record is saved.
 
+## Environment variables
+
+Set these in the new Vercel project and local `.env.local` as needed. Do not
+reuse the original production `DATABASE_URL`.
+
+```
+DATABASE_URL
+DATABASE_URL_TEST
+AUTH_SECRET
+SEED_ADMIN_PHONE
+SEED_ADMIN_PASSWORD
+SEED_CLIENTS_MANAGER_PHONE
+SEED_CLIENTS_MANAGER_PASSWORD
+NEXT_PUBLIC_PWA_AUTO_REFRESH
+TELEGRAM_BOT_TOKEN
+TELEGRAM_CHAT_ID
+CRON_SECRET
+INTERNAL_SECRET
+S3_ENDPOINT
+S3_REGION
+S3_BUCKET
+S3_ACCESS_KEY_ID
+S3_SECRET_ACCESS_KEY
+S3_PUBLIC_BASE_URL
+WHATSAPP_PHONE_NUMBER_ID
+WHATSAPP_BUSINESS_ACCESS_TOKEN
+WHATSAPP_API_VERSION
+WHATSAPP_RECIPIENTS
+WHATSAPP_MODE
+WHATSAPP_TEMPLATE_NAME_ORDER
+WHATSAPP_TEMPLATE_LANG
+```
+
+## Procurement cart behavior
+
+- Public catalog cart controls are always enabled.
+- Cart state stays in browser `localStorage` and is also synchronized to the
+  new database in `ProcurementCart` only when the user changes cart contents.
+- `POST /api/telegram-order` sends the current cart to Telegram and only returns
+  success after the Telegram job is `SENT`.
+- If Telegram fails, the endpoint returns an error and the client does not clear
+  the cart.
+- Successful manual send preserves the existing client behavior: the browser
+  cart is cleared after success.
+
+## Procurement cart cron
+
+Vercel Cron calls `GET /api/cron/procurement-cart` once per day. The endpoint is
+protected by `CRON_SECRET`; send it as `Authorization: Bearer <CRON_SECRET>` for
+manual checks.
+
+The job sends a cart automatically only when:
+
+- the persisted cart has items;
+- no successful send happened in the last 7 days;
+- the same cart snapshot hash was not already auto-sent.
+
+On success it updates `lastSentAt`, `lastAutoSentAt`, and
+`lastAutoSentHash`. On Telegram failure it records the error and leaves the cart
+intact.
+
 ## Routes
 
 Pages:
+
 - `/` public catalogue
 - `/catalogue` catalogue alias redirect
 - `/login` admin sign in
@@ -66,8 +137,11 @@ Pages:
 The advanced storefront lives in the independent `../storefront` app. This web app should not expose storefront preview, shop, cart, favourites, checkout, or marketing homepage routes. See `docs/product-surfaces.md` for the catalogue/storefront separation.
 
 API (admin routes require an admin session cookie):
+
 - `GET /api/catalog?locale=en|ru|kg` catalog payload
 - `POST /api/telegram-order` create order + trigger notifications
+- `PUT /api/procurement-cart` synchronize current procurement cart snapshot
+- `GET|POST /api/cron/procurement-cart` daily protected auto-send check
 - `POST /api/auth/login` sign in
 - `GET /api/auth/me` session info
 - `POST /api/auth/logout` sign out
@@ -161,6 +235,7 @@ This app has its own `vercel.json`:
 - Install Command: `cd ../.. && pnpm install --frozen-lockfile`
 - Build Command: `cd ../.. && pnpm --filter @plumbing/db run prisma:generate && pnpm --filter @plumbing/web run build`
 - Output Directory: `.next`
+- Cron: `/api/cron/procurement-cart`, daily at `0 7 * * *`
 
 Keep "Include source files outside of the Root Directory in the Build Step"
 enabled because the web app depends on `packages/catalog` and `packages/db`.

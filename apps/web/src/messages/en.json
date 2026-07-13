@@ -98,6 +98,7 @@
     },
     "telegram": {
       "title": "New plumbing order",
+      "procurementLabel": "Procurement cart",
       "date": "Date",
       "total": "Total",
       "customer": "Customer",

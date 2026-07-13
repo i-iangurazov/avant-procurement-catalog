@@ -33,9 +33,9 @@ model Category {
   slug      String? @unique
   isActive  Boolean @default(true)
 
-  translations CategoryTranslation[]
+  translations  CategoryTranslation[]
   subcategories Subcategory[]
-  products     Product[]
+  products      Product[]
 }
 
 model CategoryTranslation {
@@ -75,17 +75,17 @@ model SubcategoryTranslation {
 }
 
 model Product {
-  id            String   @id @default(cuid())
+  id            String  @id @default(cuid())
   categoryId    String
   subcategoryId String?
-  sortOrder     Int      @default(0)
-  slug          String?  @unique
+  sortOrder     Int     @default(0)
+  slug          String? @unique
   imageUrl      String?
   description   String?
-  isActive      Boolean  @default(true)
+  isActive      Boolean @default(true)
 
-  category     Category              @relation(fields: [categoryId], references: [id])
-  subcategory  Subcategory?          @relation(fields: [subcategoryId], references: [id])
+  category     Category             @relation(fields: [categoryId], references: [id])
+  subcategory  Subcategory?         @relation(fields: [subcategoryId], references: [id])
   translations ProductTranslation[]
   variants     Variant[]
 
@@ -114,7 +114,7 @@ model Variant {
   isActive    Boolean @default(true)
   attributes  Json
 
-  product      Product            @relation(fields: [productId], references: [id])
+  product      Product              @relation(fields: [productId], references: [id])
   translations VariantTranslation[]
 
   @@index([productId])
@@ -149,10 +149,10 @@ model User {
 }
 
 model Session {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
-  createdAt DateTime @default(now())
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
   expiresAt DateTime
   revokedAt DateTime?
 
@@ -163,9 +163,9 @@ model Session {
 }
 
 model StoreOrder {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id        String      @id @default(cuid())
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
   userId    String?
   locale    String?
   total     Int
@@ -181,23 +181,46 @@ model StoreOrder {
 }
 
 model OrderNotificationJob {
-  id          String   @id @default(cuid())
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  orderId     String
-  channel     String
-  status      String
-  attempts    Int      @default(0)
-  nextRunAt   DateTime @default(now())
-  lastError   String?
-  requestJson Json?
+  id           String   @id @default(cuid())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  orderId      String
+  channel      String
+  status       String
+  attempts     Int      @default(0)
+  nextRunAt    DateTime @default(now())
+  lastError    String?
+  requestJson  Json?
   responseJson Json?
-  messageId   String?
+  messageId    String?
 
   order StoreOrder @relation(fields: [orderId], references: [id])
 
   @@index([status, nextRunAt])
   @@index([orderId])
+}
+
+model ProcurementCart {
+  id               String    @id
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  userId           String?
+  locale           String?
+  items            Json      @default("[]")
+  total            Int       @default(0)
+  itemCount        Int       @default(0)
+  snapshotHash     String?
+  lastSentAt       DateTime?
+  lastManualSentAt DateTime?
+  lastAutoSentAt   DateTime?
+  lastSentHash     String?
+  lastAutoSentHash String?
+  status           String    @default("ACTIVE")
+  lastError        String?
+
+  @@index([itemCount, updatedAt])
+  @@index([lastSentAt])
+  @@index([snapshotHash])
 }
 
 model AppSetting {

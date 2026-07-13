@@ -98,6 +98,7 @@
     },
     "telegram": {
       "title": "Новый заказ сантехники",
+      "procurementLabel": "Закупочная корзина",
       "date": "Дата",
       "total": "Сумма",
       "customer": "Клиент",
