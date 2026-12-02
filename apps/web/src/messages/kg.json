@@ -57,6 +57,7 @@
     "search": {
       "placeholder": "Товарларды издөө",
       "submitLabel": "Издөө",
+      "clearLabel": "Издөө талаасын тазалоо",
       "empty": "Табылган жок",
       "noResultsFor": "\"{query}\" боюнча жыйынтык жок",
       "categoryLabel": "Категория",

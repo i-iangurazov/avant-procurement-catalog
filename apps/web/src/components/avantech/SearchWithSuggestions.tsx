@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { searchCatalogEntries, type SearchEntry } from '@plumbing/catalog/catalogApi';
 import { cn } from '@/lib/utils';
@@ -99,6 +99,14 @@ export default function SearchWithSuggestions({
     item?.scrollIntoView({ block: 'nearest' });
   }, [safeActiveIndex]);
 
+  const updateQuery = (nextQuery: string) => {
+    const hasQuery = Boolean(nextQuery.trim());
+    onQueryChange(nextQuery);
+    setIsOpen(hasQuery);
+    setActiveIndex(hasQuery ? 0 : -1);
+    if (!hasQuery) setDebouncedQuery('');
+  };
+
   const commitSearch = () => {
     setIsOpen(false);
     setActiveIndex(-1);
@@ -142,7 +150,7 @@ export default function SearchWithSuggestions({
     }
   };
 
-  const showDropdown = isOpen && query.trim().length > 0;
+  const showDropdown = isOpen && Boolean(query.trim() && debouncedQuery.trim());
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -160,19 +168,7 @@ export default function SearchWithSuggestions({
           enterKeyHint="search"
           autoComplete="off"
           value={query}
-          onChange={(event) => {
-            const nextQuery = event.target.value;
-            const trimmed = nextQuery.trim();
-            onQueryChange(nextQuery);
-            if (!trimmed) {
-              setIsOpen(false);
-              setActiveIndex(-1);
-              return;
-            }
-            if (!isOpen) setIsOpen(true);
-            // Reset active index when query changes so first result gets focus.
-            setActiveIndex(0);
-          }}
+          onChange={(event) => updateQuery(event.target.value)}
           onFocus={() => {
             if (query.trim()) setIsOpen(true);
           }}
@@ -181,15 +177,34 @@ export default function SearchWithSuggestions({
           aria-label={t('placeholder')}
           aria-expanded={showDropdown}
           aria-autocomplete="list"
-          className="pr-11 text-base md:text-sm"
+          className={cn(
+            'text-base md:text-sm [&::-webkit-search-cancel-button]:hidden',
+            query ? 'pr-21' : 'pr-11'
+          )}
         />
-        <button
-          type="submit"
-          aria-label={t('submitLabel')}
-          className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-        >
-          <Search className="size-4" />
-        </button>
+        <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center">
+          {query && (
+            <button
+              type="button"
+              aria-label={t('clearLabel')}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                inputRef.current?.focus();
+                updateQuery('');
+              }}
+              className="flex size-10 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="submit"
+            aria-label={t('submitLabel')}
+            className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            <Search className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       </form>
 
       {showDropdown && (

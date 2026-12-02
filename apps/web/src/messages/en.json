@@ -57,6 +57,7 @@
     "search": {
       "placeholder": "Search products",
       "submitLabel": "Search",
+      "clearLabel": "Clear search",
       "empty": "No matches",
       "noResultsFor": "No results for \"{query}\"",
       "categoryLabel": "Category",

@@ -57,6 +57,7 @@
     "search": {
       "placeholder": "Поиск товаров",
       "submitLabel": "Искать",
+      "clearLabel": "Очистить поиск",
       "empty": "Совпадений нет",
       "noResultsFor": "Нет результатов для \"{query}\"",
       "categoryLabel": "Категория",
